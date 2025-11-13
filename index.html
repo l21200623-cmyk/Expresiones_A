@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>Operación aritmética</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root { color-scheme: light dark; }
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; margin: 2rem; }
+    h1 { margin-bottom: 1rem; }
+    label { display:block; font-weight:600; margin: .5rem 0; }
+    input[type="text"] {
+      width: 100%; max-width: 900px; padding: .7rem .8rem;
+      border: 1px solid #ccc; border-radius: .5rem; font-size: 1rem;
+    }
+    button {
+      margin-top: .75rem; padding: .6rem 1rem; font-size: 1rem; cursor: pointer;
+      border: 1px solid transparent; border-radius: .5rem;
+      background: #0b5fff; color: #fff;
+    }
+    button:disabled { opacity: .7; cursor: not-allowed; }
+    small { display:block; margin-top:.5rem; color:#666; }
+    #resultado { margin-top: 1rem; font-weight: 700; }
+    #resultado .muted { font-weight:400; color:#666; }
+  </style>
+</head>
+<body>
+  <h1>Realiza la operación aritmética</h1>
+
+  <form id="opForm">
+    <label for="operacion">Operación</label>
+    <!-- IMPORTANTE: name="exp" es lo que espera el workflow -->
+    <input id="operacion" name="exp" type="text" placeholder="12+21" required />
+    <button id="btn" type="submit">Calcular</button>
+    <small>Tu IP se detectará automáticamente y se enviará junto con la operación.</small>
+
+    <!-- Aquí mostraremos el resultado sin redirigir -->
+    <div id="resultado"></div>
+  </form>
+
+  <script>
+    // ====== AJUSTA SOLO ESTA URL A TU WEBHOOK ======
+    const WEBHOOK_URL = 'https://brandonpm.app.n8n.cloud/webhook/operacion';
+    // ===============================================
+
+    const form = document.getElementById('opForm');
+    const input = document.getElementById('operacion');
+    const btn = document.getElementById('btn');
+    const out = document.getElementById('resultado');
+
+    function toUrlEncoded(obj) {
+      return new URLSearchParams(
+        Object.entries(obj).filter(([, v]) => v !== undefined && v !== null)
+      );
+    }
+
+    async function getPublicIP() {
+      try {
+        const r = await fetch('https://api.ipify.org?format=json');
+        const j = await r.json();
+        return j.ip || '';
+      } catch {
+        return '';
+      }
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault(); // evita navegar al JSON
+      const exp = (input.value || '').trim();
+      if (!exp) {
+        out.innerHTML = '<span class="muted">Escribe una operación válida.</span>';
+        return;
+      }
+
+      out.textContent = 'Calculando…';
+      btn.disabled = true;
+
+      const client_ip = await getPublicIP();
+      const client_dt = new Date().toISOString();
+      const client_tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+      const user_agent = navigator.userAgent;
+
+      try {
+        const body = toUrlEncoded({ exp, client_ip, client_dt, client_tz, user_agent });
+
+        const resp = await fetch(WEBHOOK_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body
+        });
+
+        // Intentamos parsear el JSON que imprime el webhook
+        let data = null;
+        try { data = await resp.json(); } catch { data = null; }
+
+        // Claves posibles según tu Function/Set actual
+        const resultado =
+          (data && (data['Resultado'] ?? data.resultado ?? data.result ?? data.text)) ?? '';
+        const expresion =
+          (data && (data['Operación aritmética'] ?? data.expresion ?? data.exp)) ?? exp;
+
+        if (resultado !== '' && resultado !== null && resultado !== undefined) {
+          out.textContent = `Resultado: ${resultado}  ( ${expresion} )`;
+        } else {
+          // Si por algún motivo no hay JSON estructurado, confirmamos envío
+          out.innerHTML = 'Operación enviada. Revisa la hoja/flujo. <span class="muted">(no se pudo leer la respuesta)</span>';
+        }
+      } catch (err) {
+        console.error(err);
+        out.innerHTML = 'Error al enviar la operación. Intenta de nuevo.';
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
